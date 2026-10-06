@@ -2,11 +2,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Pre-commit hook: ensures all scripts have the version from the VERSION file.
+# Pre-commit hook: ensures Run:AI scripts have the version from runai/VERSION.
 # Runs automatically before every commit.
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-VERSION_FILE="$REPO_ROOT/VERSION"
+COLLECTOR_ROOT="$REPO_ROOT/runai"
+VERSION_FILE="$COLLECTOR_ROOT/VERSION"
 
 if [[ ! -f "$VERSION_FILE" ]]; then
   exit 0
@@ -17,7 +18,7 @@ SCRIPTS=(cluster.sh gpu.sh workload.sh scheduler_snapshot.sh)
 UPDATED=false
 
 for script in "${SCRIPTS[@]}"; do
-  filepath="$REPO_ROOT/$script"
+  filepath="$COLLECTOR_ROOT/$script"
   [[ -f "$filepath" ]] || continue
 
   SCRIPT_VERSION="$(grep -oP '^VERSION="\K[^"]+' "$filepath" 2>/dev/null || true)"
