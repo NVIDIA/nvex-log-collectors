@@ -10,7 +10,7 @@ cd runai
 
 ## Version
 
-Current version: **1.2.0** (see [CHANGELOG.md](CHANGELOG.md) for release history)
+Component version: **1.2.1** (see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) for component version and change history). This is separate from the [NMC Log Collection version](../VERSION).
 
 This project uses [Semantic Versioning](https://semver.org/). Each release is tagged as `v<MAJOR>.<MINOR>.<PATCH>` (e.g. `v1.0.0`).
 

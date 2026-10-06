@@ -1,5 +1,7 @@
 # Security Policy: Run:AI Log Collector
 
+The [repository-wide security policy](../SECURITY.md) applies to this component. This document provides Run:AI-specific security context and operational guidance.
+
 ## Reporting a Vulnerability
 
 If you discover a potential security vulnerability in Run:AI Log Collector, please **do not open a public issue, merge request, or discussion thread.** Public reports can expose affected users before NVIDIA has validated and remediated the issue.
