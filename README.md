@@ -29,6 +29,10 @@ Diagnostic archives may contain confidential information. Review their contents 
 
 See the [repository-wide security policy](SECURITY.md) for private vulnerability reporting and diagnostic-data handling guidance.
 
+## Contributing
+
+This project is currently not accepting contributions.
+
 ## License
 
 See [LICENSE](LICENSE) and [NOTICE](NOTICE).

@@ -1,4 +1,4 @@
-Run:AI Log Collector
+NMC Log Collection
 Copyright 2025-2026 NVIDIA CORPORATION & AFFILIATES
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,13 +15,18 @@ limitations under the License.
 
 ---
 
-This project invokes the following third-party tools at runtime.
-They are NOT distributed with this project; users must install them
-separately.
+This project invokes the following external tools at runtime.
+They are not distributed with this project. The tools must be available
+in the operator's environment or, for nvidia-smi, in the container being
+inspected.
 
   kubectl - https://github.com/kubernetes/kubectl
     Licensed under the Apache License, Version 2.0
     Copyright The Kubernetes Authors
+
+  oc (OpenShift CLI) - https://github.com/openshift/oc
+    Licensed under the Apache License, Version 2.0
+    License: https://github.com/openshift/oc/blob/main/LICENSE
 
   helm - https://github.com/helm/helm
     Licensed under the Apache License, Version 2.0
@@ -30,3 +35,17 @@ separately.
   jq - https://github.com/jqlang/jq (optional)
     Licensed under the MIT License
     Copyright Stephen Dolan
+
+  curl - https://curl.se/
+    Licensed under the curl license (SPDX: curl)
+    License: https://curl.se/docs/copyright.html
+    Copyright (c) 1996-2026 Daniel Stenberg and contributors
+
+  nvidia-smi - https://developer.nvidia.com/system-management-interface
+    NVIDIA proprietary software, supplied with the NVIDIA driver and
+    subject to the license accompanying the installed driver package.
+    Driver license reference:
+    https://github.com/NVIDIA/ubuntu-packaging-nvidia-driver/blob/main/debian/copyright
+
+The scripts also use Bash and standard Unix utilities supplied by the
+operating environment. Their licenses depend on the installed implementations.
