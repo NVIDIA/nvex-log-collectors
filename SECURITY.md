@@ -1,4 +1,4 @@
-# Security Policy: NMC Log Collection
+# Security Policy: NVEX Log Collectors
 
 This policy applies to all diagnostic collectors in this repository.
 

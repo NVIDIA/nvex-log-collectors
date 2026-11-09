@@ -1,8 +1,12 @@
-# NMC Log Collection Changelog
+# NVEX Log Collectors Changelog
 
 This changelog tracks collection-level changes. Component-specific changes remain in each component's changelog.
 
 ## [Unreleased]
+
+### Changed
+
+- Renamed the collection to NVEX Log Collectors.
 
 ### Added
 

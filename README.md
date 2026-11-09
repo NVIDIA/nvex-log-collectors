@@ -1,6 +1,6 @@
-# NMC Log Collection
+# NVEX Log Collectors
 
-A collection of diagnostic scripts maintained by the NVEX NMC team for support and troubleshooting. The scripts run in the user's environment with the user's existing credentials and generate local diagnostic archives.
+A collection of diagnostic scripts maintained by the NVEX team for support and troubleshooting. The scripts run in the user's environment with the user's existing credentials and generate local diagnostic archives.
 
 ## Collection version
 

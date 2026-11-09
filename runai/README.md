@@ -10,7 +10,7 @@ cd runai
 
 ## Version
 
-Component version: **1.2.1** (see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) for component version and change history). This is separate from the [NMC Log Collection version](../VERSION).
+Component version: **1.2.1** (see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) for component version and change history). This is separate from the [NVEX Log Collectors version](../VERSION).
 
 This project uses [Semantic Versioning](https://semver.org/). Each release is tagged as `v<MAJOR>.<MINOR>.<PATCH>` (e.g. `v1.0.0`).
 
