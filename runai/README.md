@@ -22,6 +22,8 @@ This project uses [Semantic Versioning](https://semver.org/). Each release is ta
 - [cluster.sh](#clustersh)
   - [Prerequisites](#prerequisites-1)
   - [Usage](#usage)
+  - [Container logs and flooding](#container-logs-and-flooding)
+  - [Control-plane database snapshot](#control-plane-database-snapshot)
   - [Output](#output)
 - [workload.sh](#workloadsh)
   - [Prerequisites](#prerequisites-2)
@@ -58,7 +60,7 @@ This project uses [Semantic Versioning](https://semver.org/). Each release is ta
 
 Collects Run:AI cluster logs via kubectl (or `oc` on OpenShift) and generates a general information dump to aid in debugging and troubleshooting Run:AI environments. It processes the following namespaces when present: `runai`, `runai-backend`, `knative-serving`, `knative-operator`, and `runai-reservation`. It also collects scheduler resources (projects, queues, nodepools, departments, access rules).
 
-Namespaces that don't exist are skipped automatically. On OpenShift the script uses `oc` and collects Routes instead of Ingresses. If the Knative operator namespace uses the alternate spelling `knativeoperator`, it is detected and collected automatically.
+Every namespace is collected with the same object set — pods, ConfigMaps, Secret metadata, Services, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, PVCs, the PVs those claims are bound to, and Ingresses or Routes — with namespace-specific resources added on top. Namespaces that don't exist are skipped automatically. On OpenShift the script uses `oc` and collects Routes instead of Ingresses. If the Knative operator namespace uses the alternate spelling `knativeoperator`, it is detected and collected automatically.
 
 ### Prerequisites
 
@@ -73,22 +75,82 @@ chmod +x ./cluster.sh
 ./cluster.sh
 ```
 
+| Option | Description |
+|--------|-------------|
+| `--include-sensitive-data` | Include full Secret data, and leave Helm values and the rendered Helm manifest unredacted. |
+| `--log-since <duration>` | Collect only the last `<duration>` of container logs (kubectl syntax: `30m`, `6h`, `1h30m`). Default: the full log the node still retains. |
+| `--collect-db-snapshot` | Add a read-only snapshot of the control-plane tenant and realm tables. See [Control-plane database snapshot](#control-plane-database-snapshot). |
+| `--help` | Show help and exit. |
+
 Color output is enabled automatically on interactive terminals. Set `NO_COLOR=1` to disable it.
 
-By default, Kubernetes Secret *values* are withheld (metadata only) and Helm
-values are collected with credential values redacted to `"<REDACTED>"`
+By default, Kubernetes Secret *values* are withheld (metadata only), Secret data
+in the rendered Helm manifest is replaced with `"<REDACTED>"` (key names kept),
+and Helm values are collected with credential values redacted
 (`password`, `clientSecret`, `apiToken`, and similar). Configuration used for
 upgrades and debugging — images, resources, feature flags, URLs, Secret
 *references* (`existingSecret`, `extraEnvVarsSecret`, `imagePullSecrets`), and
 Secret key *names* (`passwordKey`, `adminPasswordKey`) — is kept.
 
-To include full Secret data and leave Helm values unredacted:
+To include full Secret data and leave Helm output unredacted:
 
 ```bash
 ./cluster.sh --include-sensitive-data
 ```
 
 Review an archive created with this option carefully before sharing it.
+
+### Container logs and flooding
+
+Container logs are collected in full by default, because a window narrowed at
+collection time cannot be widened afterwards. `--log-since` bounds them when a
+flooding container would otherwise make the collection impractical; previous
+(pre-restart) logs are always collected in full, since the restart under
+investigation may predate the window.
+
+Any log of 500 lines or more also gets a `*.patterns.txt` beside it. It lists
+the distinct messages in the log — timestamps, UUIDs, addresses and numbers
+replaced with placeholders so repetitions of one message collapse into a single
+row — with the count, share, first-seen and last-seen timestamp of each, and the
+first occurrence of the ten most frequent verbatim.
+
+Its header states the window the file actually covers. This matters when one
+message dominates: the node rotates such a container's earlier output away, so a
+19 MB log can hold five minutes of one repeated warning and nothing of the
+startup sequence, and the `.log` file itself gives no sign of it. Logs where a
+single pattern accounts for 80% or more of the lines are listed under **Flooded
+container logs** in `collection-summary.txt`.
+
+### Control-plane database snapshot
+
+`--collect-db-snapshot` records what the control plane believes about its own
+tenants: `tenants_manager.tenants`, `identity_manager.realms` and
+`keycloak.realm`. When those three disagree, the symptom appears in the UI and
+the API while every Kubernetes object looks healthy, so nothing else in the
+archive can show it.
+
+```bash
+./cluster.sh --collect-db-snapshot
+```
+
+The queries run inside the backend Postgres pod in a session the server holds to
+`default_transaction_read_only=on`. Credentials are resolved inside the
+container, where the chart puts them: the Bitnami PostgreSQL the backend ships
+mounts the password as a file and passes `POSTGRES_PASSWORD_FILE` rather than
+exporting the value. The superuser is preferred, because the three schemas are
+owned by different roles and a role that cannot read one of them reports it as
+absent. A password found outside — older charts that do export one — is piped to
+`psql` over stdin rather than passed as an argument.
+
+Columns are named explicitly, and those whose names look like credentials are
+left out unless `--include-sensitive-data` is also given — each file lists what
+it withheld. On 2.26 none of the three tables has such a column, so in practice
+the filter is a safety net rather than something that fires.
+
+The statements are written to `db-snapshot/queries.sql` whether or not the
+snapshot succeeds. If the backend uses an external database, or the pod cannot
+be reached, `db-snapshot/NOT-COLLECTED.txt` says so and the SQL is there to hand
+over as-is.
 
 ### Output
 
@@ -114,7 +176,31 @@ Collection happens inside a directory of the same name, created next to the arch
 └── runai-reservation/
 ```
 
-- **`collection-summary.txt`** — an at-a-glance report: cluster/control-plane URLs, CLI used, a per-namespace table of pods / total container restarts / issues, and any skipped namespaces.
+- **`collection-summary.txt`** — an at-a-glance report: cluster/control-plane URLs, CLI used, the log window, a per-namespace table of pods / total container restarts / issues, any skipped namespaces, the **event horizon** table, and any **flooded container logs**.
+
+The event horizon table records how many events each namespace still held and
+the timestamp of the oldest one. Kubernetes expires events after an hour by
+default and OpenShift after three, so a near-empty `events_<namespace>.txt`
+means the rest aged out rather than that the namespace was quiet — a distinction
+that is not recoverable later. The same note is appended to each events file.
+
+#### Filename convention
+
+Every collected file is named so that it still says what it is after being
+copied out of the archive and attached to a ticket:
+
+| Form | Meaning | Example |
+|------|---------|---------|
+| `<plural>_<namespace>.<ext>` | Every object of one kind in one namespace | `statefulsets_runai-backend.yaml` |
+| `<plural>.<api.group>_<namespace>.yaml` | Same, qualified when two groups' resources share a folder | `services.serving.knative.dev_knative-serving.yaml` |
+| `<singular>_<object>.yaml` | One named object | `scheduler/project_team-a.yaml` |
+| `<thing>-list.txt` | A `kubectl get` table rather than manifests | `node-list.txt`, `pod-list_runai.txt` |
+| `<tool>-<subject>_<scope>.<ext>` | Output of something other than `kubectl` | `helm-history_runai-backend.txt` |
+| `<schema>.<table>.txt` | A database table | `db-snapshot/keycloak.realm.txt` |
+
+Underscores separate the name's fields, hyphens separate words inside a field,
+and resource names are plural when the file holds a collection and singular when
+it holds one object.
 
 #### Common to every namespace folder
 
@@ -122,99 +208,119 @@ Collection happens inside a directory of the same name, created next to the arch
 |------------|-------------|
 | `logs/${POD}_describe.txt` | `kubectl describe pod $POD` |
 | `logs/${POD}_${CONTAINER}.log` | Current container logs (`kubectl logs --timestamps`) |
+| `logs/${POD}_${CONTAINER}.patterns.txt` | Deduplicated message patterns with counts and first-seen timestamps — present for logs of 500 lines or more |
 | `logs/${POD}_${CONTAINER}_previous.log` | Previous (pre-restart) container logs — only present when a container had restarted |
 | `logs/${POD}_${CONTAINER}_init.log` | Init container logs (and `_init_previous.log` when applicable) |
-| `events_<namespace>.txt` | `kubectl -n <namespace> get events --sort-by=.lastTimestamp` |
-| `script.log` | Failures-only log for that namespace: any failed command with its `stderr`, plus warnings. States "no failures" when everything succeeded. |
+| `events_<namespace>.txt` | `kubectl -n <namespace> get events --sort-by=.lastTimestamp`, with the event horizon appended |
+| `pod-list_<namespace>.txt` | `kubectl -n <namespace> get pods -o wide` |
+| `pods_<namespace>.yaml` | `kubectl -n <namespace> get pods -o yaml` |
+| `configmaps_<namespace>.yaml` | `kubectl -n <namespace> get cm -o yaml` |
+| `secret-metadata_<namespace>.txt` | Secret names, types, and creation times; values withheld |
+| `secrets_<namespace>.yaml` | Full Secret manifests; present only with `--include-sensitive-data` |
+| `services_<namespace>.yaml` | `kubectl -n <namespace> get svc -o yaml` |
+| `deployments_<namespace>.yaml` | `kubectl -n <namespace> get deployments.apps -o yaml --show-managed-fields` |
+| `statefulsets_<namespace>.yaml` | `kubectl -n <namespace> get statefulsets.apps -o yaml --show-managed-fields` |
+| `daemonsets_<namespace>.yaml` | `kubectl -n <namespace> get daemonsets.apps -o yaml` |
+| `jobs_<namespace>.yaml` | `kubectl -n <namespace> get jobs.batch -o yaml` |
+| `cronjobs_<namespace>.yaml` | `kubectl -n <namespace> get cronjobs.batch -o yaml` |
+| `pvcs_<namespace>.yaml` | `kubectl -n <namespace> get pvc -o yaml` |
+| `pvs_<namespace>.yaml` | The PersistentVolumes those claims are bound to, as YAML. States that there are none when the namespace has no bound claims. |
+| `ingresses_<namespace>.yaml` / `routes_<namespace>.yaml` | Ingresses (kubectl) or Routes (OpenShift) |
+| `collection-failures.txt` | Failures-only log for that namespace: any failed command with its `stderr`, plus warnings. States "no failures" when everything succeeded. |
+
+Deployments and StatefulSets keep their managed fields: the field manager on
+`spec.replicas` is routinely the only record that a workload was scaled by hand
+rather than by the operator that owns it. A client too old for
+`--show-managed-fields` is detected at startup and the objects are collected
+without it.
+
+PVCs and PVs are collected as YAML rather than as a listing so that
+`creationTimestamp` is preserved — an AGE column has to be back-computed against
+a "now" that the reader of the archive does not have.
+
+Pods are collected as manifests as well as a listing. `describe` renders the
+state a pod is in; the manifest keeps the resource requests, volume definitions,
+node selectors and tolerations that explain how it got there.
 
 #### `runai` namespace
 
 | File | Command |
 |------|---------|
-| `helm_charts_list.txt` | `helm ls -A` |
+| `helm-releases-list.txt` | `helm ls -A` |
 | `helm-values_runai-cluster.yaml` | `helm -n runai get values runai-cluster` (credential keys redacted by default) |
-| `cm_runai-public.yaml` | `kubectl -n runai get cm runai-public -o yaml` |
-| `configmaps_runai.yaml` | `kubectl -n runai get cm -o yaml` |
-| `secret-metadata_runai.txt` | Secret names, types, and creation times; values withheld |
-| `secrets_runai.yaml` | Full Secret manifests; present only with `--include-sensitive-data` |
-| `ingress_runai.yaml` / `routes_runai.yaml` | Ingresses (kubectl) or Routes (OpenShift) |
-| `pod-list_runai.txt` | `kubectl -n runai get pods -o wide` |
+| `helm-history_runai-cluster.txt` | `helm -n runai history runai-cluster` |
+| `helm-manifest_runai-cluster.yaml` | `helm -n runai get manifest runai-cluster` (Secret data withheld by default) |
 | `node-list.txt` | `kubectl get nodes -o wide` |
 | `node-list-detailed.txt` | `kubectl get nodes` with CPU/RAM/GPU/OS/kubelet/runtime columns |
-| `runaiconfig.yaml` | `kubectl -n runai get runaiconfig runai -o yaml` |
-| `engine-config.yaml` | `kubectl -n runai get configs.engine.run.ai engine-config -o yaml` |
-| `scheduler/projects.run.ai_list.txt` + `scheduler/project_*.yaml` | Projects list and individual manifests |
-| `scheduler/queues.scheduling.run.ai_list.txt` + `scheduler/queue_*.yaml` | Queues list and individual manifests |
-| `scheduler/nodepools.run.ai_list.txt` + `scheduler/nodepool_*.yaml` | Nodepools list and individual manifests |
-| `scheduler/departments.scheduling.run.ai_list.txt` + `scheduler/department_*.yaml` | Departments list and individual manifests |
-| `scheduler/accessrules.run.ai_list.txt` + `scheduler/accessrule_*.yaml` | Access rules list and individual manifests |
+| `runaiconfigs_runai.yaml` | `kubectl -n runai get runaiconfig -o yaml` |
+| `configs.engine.run.ai_runai.yaml` | `kubectl -n runai get configs.engine.run.ai -o yaml` |
+| `scheduler/projects.run.ai-list.txt` + `scheduler/project_*.yaml` | Projects list and individual manifests |
+| `scheduler/queues.scheduling.run.ai-list.txt` + `scheduler/queue_*.yaml` | Queues list and individual manifests |
+| `scheduler/nodepools.run.ai-list.txt` + `scheduler/nodepool_*.yaml` | Nodepools list and individual manifests |
+| `scheduler/departments.scheduling.run.ai-list.txt` + `scheduler/department_*.yaml` | Departments list and individual manifests |
+| `scheduler/accessrules.run.ai-list.txt` + `scheduler/accessrule_*.yaml` | Access rules list and individual manifests |
+
+The `runai-public` ConfigMap is in `configmaps_runai.yaml` along with the rest of
+the namespace, not in a file of its own.
 
 #### `runai-backend` namespace
 
 | File | Command |
 |------|---------|
-| `pod-list_runai-backend.txt` | `kubectl -n runai-backend get pods -o wide` |
 | `helm-values_runai-backend.yaml` | `helm -n runai-backend get values runai-backend` (credential keys redacted by default) |
-| `configmaps_runai-backend.yaml` | `kubectl -n runai-backend get cm -o yaml` |
-| `secret-metadata_runai-backend.txt` | Secret names, types, and creation times; values withheld |
-| `secrets_runai-backend.yaml` | Full Secret manifests; present only with `--include-sensitive-data` |
-| `ingress_runai-backend.yaml` / `routes_runai-backend.yaml` | Ingresses (kubectl) or Routes (OpenShift) |
-| `idp-settings.json` | IDP settings from the Run:AI API (requires `curl` + `jq`) |
-| `clusters.json` | Clusters from the Run:AI API |
-| `tenants.json` | Tenants from the Run:AI API |
-| `k8s-settings.json` | K8s settings from the Run:AI API |
+| `helm-history_runai-backend.txt` | `helm -n runai-backend history runai-backend` |
+| `helm-manifest_runai-backend.yaml` | `helm -n runai-backend get manifest runai-backend` (Secret data withheld by default) |
+| `api-idp-settings.json` | IDP settings from the Run:AI API (requires `curl` + `jq`) |
+| `api-clusters.json` | Clusters from the Run:AI API |
+| `api-tenants.json` | Tenants from the Run:AI API |
+| `api-k8s-settings.json` | K8s settings from the Run:AI API |
+| `db-snapshot/` | Tenant and realm tables; present only with `--collect-db-snapshot` |
 
 > API data is fetched from the Run:AI control plane using the admin username and
 > `AUTH_SERVICE_URL` from the `runai-backend-tenants-manager` ConfigMap, plus the admin
 > password from the `runai-backend-credentials` Secret (falling back to
 > `runai-backend-tenants-manager` on older backends). If `curl`/`jq` are missing or the
 > API call fails, a `*-error.txt` is written instead and the failure is noted in
-> `script.log`, which names the specific lookup that came up empty.
+> `collection-failures.txt`, which names the specific lookup that came up empty.
 
 #### `knative-serving` namespace
 
 | File | Command |
 |------|---------|
-| `pod-list_knative-serving.txt` | `kubectl -n knative-serving get pods -o wide` |
-| `configmaps_knative-serving.yaml` | `kubectl -n knative-serving get cm -o yaml` |
-| `secret-metadata_knative-serving.txt` | Secret names, types, and creation times; values withheld |
-| `secrets_knative-serving.yaml` | Full Secret manifests; present only with `--include-sensitive-data` |
-| `knativeserving.yaml` | The `KnativeServing` object (`knativeserving_all.yaml` as a fallback) |
-| `knative-services.yaml` | `kubectl -n knative-serving get services.serving.knative.dev -o yaml` |
-| `knative-revisions.yaml` | `kubectl -n knative-serving get revisions.serving.knative.dev -o yaml` |
-| `knative-routes.yaml` | `kubectl -n knative-serving get routes.serving.knative.dev -o yaml` |
-| `knative-configurations.yaml` | `kubectl -n knative-serving get configurations.serving.knative.dev -o yaml` |
-| `knative-domainmappings.yaml` | `kubectl -n knative-serving get domainmappings.serving.knative.dev -o yaml` |
-| `mutatingwebhooks_knative.yaml` | Knative mutating webhook configurations |
-| `validatingwebhooks_knative.yaml` | Knative validating webhook configurations |
+| `knativeservings_knative-serving.yaml` | `kubectl -n knative-serving get knativeserving -o yaml` |
+| `services.serving.knative.dev_knative-serving.yaml` | `kubectl -n knative-serving get services.serving.knative.dev -o yaml` |
+| `revisions.serving.knative.dev_knative-serving.yaml` | `kubectl -n knative-serving get revisions.serving.knative.dev -o yaml` |
+| `routes.serving.knative.dev_knative-serving.yaml` | `kubectl -n knative-serving get routes.serving.knative.dev -o yaml` |
+| `configurations.serving.knative.dev_knative-serving.yaml` | `kubectl -n knative-serving get configurations.serving.knative.dev -o yaml` |
+| `domainmappings.serving.knative.dev_knative-serving.yaml` | `kubectl -n knative-serving get domainmappings.serving.knative.dev -o yaml` |
+| `mutatingwebhookconfigurations_knative.yaml` | Knative mutating webhook configurations (cluster-scoped, selected by name) |
+| `validatingwebhookconfigurations_knative.yaml` | Knative validating webhook configurations (cluster-scoped, selected by name) |
 
-#### `knative-operator` namespace
+The Knative CRs carry their API group in the filename because this folder also
+holds the common object set: `services_knative-serving.yaml` is core `v1`
+Services and `services.serving.knative.dev_knative-serving.yaml` is Knative's,
+and the same pair exists for Routes on OpenShift.
 
-| File | Command |
-|------|---------|
-| `pod-list_<namespace>.txt` | `kubectl -n <namespace> get pods -o wide` |
-| `configmaps_<namespace>.yaml` | `kubectl -n <namespace> get cm -o yaml` |
-| `secret-metadata_<namespace>.txt` | Secret names, types, and creation times; values withheld |
-| `secrets_<namespace>.yaml` | Full Secret manifests; present only with `--include-sensitive-data` |
+#### `knative-operator` and `runai-reservation` namespaces
 
-#### `runai-reservation` namespace
+Nothing beyond the common object set.
 
-| File | Command |
-|------|---------|
-| `pod-list_runai-reservation.txt` | `kubectl -n runai-reservation get pods -o wide` |
-| `configmaps_runai-reservation.yaml` | `kubectl -n runai-reservation get cm -o yaml` |
-| `secret-metadata_runai-reservation.txt` | Secret names, types, and creation times; values withheld |
-| `secrets_runai-reservation.yaml` | Full Secret manifests; present only with `--include-sensitive-data` |
-| `services_runai-reservation.yaml` | `kubectl -n runai-reservation get svc -o yaml` |
-| `deployments_runai-reservation.yaml` | `kubectl -n runai-reservation get deployments -o yaml` |
-| `statefulsets_runai-reservation.yaml` | `kubectl -n runai-reservation get statefulsets -o yaml` |
-| `daemonsets_runai-reservation.yaml` | `kubectl -n runai-reservation get daemonsets -o yaml` |
-| `pvcs_runai-reservation.yaml` | `kubectl -n runai-reservation get pvc -o yaml` |
+#### `db-snapshot/` (with `--collect-db-snapshot`)
+
+| File | Contents |
+|------|----------|
+| `tenants_manager.tenants.txt` | Tenant rows, one field per line, with the source database, row count and any withheld columns in the header |
+| `identity_manager.realms.txt` | The identity manager's realm records |
+| `keycloak.realm.txt` | Keycloak's own realms |
+| `queries.sql` | The statements used, always written |
+| `NOT-COLLECTED.txt` | Why the snapshot was skipped — written instead of the files above |
 
 > **Security note:** Full Kubernetes Secret data is excluded by default (metadata
-> only). Helm values are always collected; credential values (`password`,
-> `clientSecret`, …) are replaced with `"<REDACTED>"`, while Secret references and
-> key-name fields are kept. Use `--include-sensitive-data` for unredacted output.
+> only), including the Secret data in the rendered Helm manifest. Helm values are
+> always collected; credential values (`password`, `clientSecret`, …) are replaced
+> with `"<REDACTED>"`, while Secret references and key-name fields are kept. The
+> database snapshot is opt-in, read-only, and excludes credential-looking columns.
+> Use `--include-sensitive-data` for unredacted output.
 
 ---
 

@@ -7,6 +7,138 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **cluster.sh** – Jobs and CronJobs are collected for every namespace. The
+  reconciler and migration Jobs the control plane runs leave no Deployment
+  behind, so a Job that never completed was invisible in the archive and had to
+  be requested from the customer by name.
+- **cluster.sh** – `helm history` and `helm get manifest` are collected
+  alongside the values for each release. The history dates the revision that
+  changed behaviour and the manifest is what the release actually sent to the
+  API, which is what a live object has to be compared against to tell a chart
+  change from a manual edit. Both were requested by hand during a control-plane
+  case. Secret data in the manifest is withheld by default, key names kept, the
+  same as elsewhere.
+- **cluster.sh** – A `*.patterns.txt` summary is written beside any container
+  log of 500 lines or more: the distinct messages it contains, with counts,
+  shares, first-seen and last-seen timestamps, and the first occurrence of the
+  most frequent ones verbatim. Its header states the window the file actually
+  covers. Reported from a case where a 19 MB identity-manager log was a single
+  warning repeated end to end: the node had rotated everything else away, the
+  file held five minutes and no startup sequence, and nothing in it said so.
+  Logs where one pattern accounts for 80% or more of the lines are listed under
+  "Flooded container logs" in `collection-summary.txt`.
+- **cluster.sh** – `--log-since <duration>` bounds container log collection
+  when a flooding container makes a full collection impractical. Logs are still
+  collected in full by default, since a window narrowed at collection time
+  cannot be widened afterwards, and previous (pre-restart) logs always are.
+- **cluster.sh** – `collection-summary.txt` records the event horizon per
+  namespace: how many events were retained and the timestamp of the oldest. The
+  same note is appended to each `events_<namespace>.txt`. A file holding two
+  events because the API server aged the rest out (one hour by default on
+  Kubernetes, three on OpenShift) is indistinguishable from a quiet namespace
+  otherwise, and the difference cannot be recovered after collection.
+- **cluster.sh** – `--collect-db-snapshot` takes a read-only snapshot of
+  `tenants_manager.tenants`, `identity_manager.realms` and `keycloak.realm`.
+  When those three disagree the symptom appears in the UI and the API while
+  every Kubernetes object looks healthy, so nothing else in the archive shows
+  it; the query was the evidence that identified the root cause of a
+  control-plane case and had to be requested from the customer. The statements
+  run inside the backend Postgres pod in a session the server holds read-only,
+  and credential-looking columns are excluded unless `--include-sensitive-data`
+  is also given. Credentials are resolved inside the container, where the chart
+  puts them — the Bitnami PostgreSQL the backend ships mounts the password as a
+  file and passes `POSTGRES_PASSWORD_FILE` rather than exporting the value — so
+  the password is not read out of the pod; the superuser is preferred because
+  the three schemas are owned by different roles and a role that cannot read
+  one of them reports it as absent. `db-snapshot/queries.sql` is written either
+  way, so an external or unreachable database leaves the SQL ready to hand
+  over.
+
+### Changed
+
+- **cluster.sh** – Every namespace is now collected with the same object set:
+  pod listings and manifests, ConfigMaps, Secret metadata, Services,
+  Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, PVCs, bound PVs, and
+  Ingresses or Routes.
+  Previously `runai-reservation` was the only namespace with workload objects,
+  Services and PVCs, and `runai-backend` had none of them — so a bundle from a
+  control-plane case could not show the live Postgres StatefulSet at all.
+  Namespace-specific resources are added on top of this set rather than in
+  place of it.
+- **cluster.sh** – Deployments and StatefulSets are collected with
+  `--show-managed-fields`. The field manager on `spec.replicas` is often the
+  only record that a workload was scaled by hand rather than by its operator. A
+  client too old for the flag is detected at startup and the objects are
+  collected without it.
+- **cluster.sh** – PVCs are collected as YAML and the PVs they are bound to are
+  collected alongside them, so `creationTimestamp` is preserved. An AGE column
+  has to be back-computed against a "now" the reader of the archive does not
+  have.
+- **cluster.sh** – Workload kinds, Ingresses and Routes are requested by fully
+  qualified name (`deployments.apps`, `jobs.batch`,
+  `routes.route.openshift.io`, `ingresses.networking.k8s.io`). A bare plural
+  resolves to whichever API group sorts first: now that every namespace is
+  collected uniformly, `routes` in `knative-serving` would return
+  `serving.knative.dev` rather than OpenShift's, and clusters running Volcano
+  or Kruise register `jobs` and `statefulsets` of their own.
+- **cluster.sh** – Pod manifests are collected as `pods_<namespace>.yaml` in
+  addition to the `describe` output. `describe` renders the state a pod is in
+  but drops the resource requests, volume definitions, node selectors and
+  tolerations that explain how it got there.
+- **cluster.sh** – `pvs_<namespace>.yaml` is written even when the namespace has
+  no bound claims, stating so, instead of being left out. It was the only
+  collection that could be absent on success, which is indistinguishable from
+  one that failed.
+- **cluster.sh** – Collected filenames follow one stated convention, documented
+  under "Filename convention" in the README: underscores separate the fields of
+  a name, hyphens separate words inside a field, and a resource name is plural
+  when the file holds a collection and singular when it holds one object. The
+  names that did not follow it were renamed:
+
+  | Before | After |
+  |--------|-------|
+  | `ingress_<namespace>.yaml` | `ingresses_<namespace>.yaml` |
+  | `script.log` | `collection-failures.txt` |
+  | `helm_charts_list.txt` | `helm-releases-list.txt` |
+  | `<resource>_list.txt` (scheduler) | `<resource>-list.txt` |
+  | `knative-services.yaml` | `services.serving.knative.dev_knative-serving.yaml` |
+  | `knative-revisions.yaml` | `revisions.serving.knative.dev_knative-serving.yaml` |
+  | `knative-routes.yaml` | `routes.serving.knative.dev_knative-serving.yaml` |
+  | `knative-configurations.yaml` | `configurations.serving.knative.dev_knative-serving.yaml` |
+  | `knative-domainmappings.yaml` | `domainmappings.serving.knative.dev_knative-serving.yaml` |
+  | `mutatingwebhooks_knative.yaml` | `mutatingwebhookconfigurations_knative.yaml` |
+  | `validatingwebhooks_knative.yaml` | `validatingwebhookconfigurations_knative.yaml` |
+  | `runaiconfig.yaml` | `runaiconfigs_runai.yaml` |
+  | `engine-config.yaml` | `configs.engine.run.ai_runai.yaml` |
+  | `idp-settings.json` | `api-idp-settings.json` |
+  | `clusters.json` | `api-clusters.json` |
+  | `tenants.json` | `api-tenants.json` |
+  | `k8s-settings.json` | `api-k8s-settings.json` |
+
+  The Knative CRs are qualified by API group because the common object set puts
+  core Services and OpenShift Routes in the same folder, where
+  `knative-services.yaml` beside `services_knative-serving.yaml` invites reading
+  one for the other. `helm ls` lists releases, not charts. `script.log` named
+  the producer rather than the contents, and `collection-failures.txt` pairs
+  with the `collection-summary.txt` at the root of the archive. The four Run:AI
+  API responses are the only files in the archive that do not come from
+  `kubectl`, `helm` or `psql`, and an `api-` prefix says so and groups them
+  together in a directory listing.
+- **cluster.sh** – The `KnativeServing`, `RunaiConfig` and engine `Config` CRs
+  are collected as every object of their kind in the namespace rather than the
+  one expected name. A cluster whose object is named something else now appears
+  in the file instead of as a failed lookup, and the KnativeServing failure path
+  no longer leaves an empty `knativeserving.yaml` beside its
+  `knativeserving_all.yaml` fallback.
+
+### Removed
+
+- **cluster.sh** – `cm_runai-public.yaml`. Now that every namespace has its
+  ConfigMaps collected, the file was a second copy of an object already in
+  `configmaps_runai.yaml` — the only object in the archive collected twice.
+
 ### Fixed
 
 - **cluster.sh** – Control-plane API collection was skipped on current Run:AI
