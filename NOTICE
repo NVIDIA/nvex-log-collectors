@@ -17,8 +17,8 @@ limitations under the License.
 
 This project invokes the following external tools at runtime.
 They are not distributed with this project. The tools must be available
-in the operator's environment or, for nvidia-smi, in the container being
-inspected.
+in the operator's environment or, for nvidia-smi and psql, in the customer
+container being inspected.
 
   kubectl - https://github.com/kubernetes/kubectl
     Licensed under the Apache License, Version 2.0
@@ -40,6 +40,12 @@ inspected.
     Licensed under the curl license (SPDX: curl)
     License: https://curl.se/docs/copyright.html
     Copyright (c) 1996-2026 Daniel Stenberg and contributors
+
+  psql (PostgreSQL client, optional) - https://www.postgresql.org/
+    Licensed under the PostgreSQL License (SPDX: PostgreSQL)
+    License: https://www.postgresql.org/about/licence/
+    Invoked inside the customer's PostgreSQL pod when
+    --collect-db-snapshot is enabled.
 
   nvidia-smi - https://developer.nvidia.com/system-management-interface
     NVIDIA proprietary software, supplied with the NVIDIA driver and
