@@ -1016,6 +1016,9 @@ collect_scheduler_info() {
   mkdir -p "$SCHEDULER_DIR"
   
   group "Collecting Scheduler Resources"
+  # Loaded here rather than on first use: dump_scheduler_kind reads it from a
+  # subshell, where the assignment would be discarded after every lookup.
+  [ -n "$API_RESOURCE_NAMES" ] || API_RESOURCE_NAMES=$(k8s_cmd api-resources -o name 2>/dev/null)
   # Run:AI 3.0 moved projects, departments and node pools to kai.resources, so
   # the 3.0 name is tried first. It has to win whenever it is served: 3.0 still
   # installs the nodepools.run.ai CRD, but leaves it empty.
