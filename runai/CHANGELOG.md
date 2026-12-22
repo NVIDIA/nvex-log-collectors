@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### Added
 
 - **cluster.sh** – Jobs and CronJobs are collected for every namespace. The
@@ -132,6 +134,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the file instead of as a failed lookup, and the KnativeServing failure path
   no longer leaves an empty `knativeserving.yaml` beside its
   `knativeserving_all.yaml` fallback.
+- **cluster.sh** – When control-plane API collection is skipped, the warning
+  names the specific lookup that came up empty (admin username, auth service
+  URL, or password) instead of reporting all three together.
+- **scheduler_snapshot.sh** – The script waits for the forward to report itself
+  ready rather than sleeping a fixed two seconds, and a forward that never comes
+  up is reported with kubectl's own error instead of appearing as a `curl`
+  failure against someone else's service.
 
 ### Removed
 
@@ -182,16 +191,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now the snapshots actually saved, reported as `Collected N of M`, and a run that
   fails to collect any of them names how many and exits non-zero. A snapshot
   `curl` left half-written is deleted rather than kept as a truncated archive.
-
-### Changed
-
-- **cluster.sh** – When control-plane API collection is skipped, the warning
-  names the specific lookup that came up empty (admin username, auth service
-  URL, or password) instead of reporting all three together.
-- **scheduler_snapshot.sh** – The script waits for the forward to report itself
-  ready rather than sleeping a fixed two seconds, and a forward that never comes
-  up is reported with kubectl's own error instead of appearing as a `curl`
-  failure against someone else's service.
 
 ## [1.2.1] - 2026-09-06
 

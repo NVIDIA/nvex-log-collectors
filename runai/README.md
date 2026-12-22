@@ -10,9 +10,9 @@ cd runai
 
 ## Version
 
-Component version: **1.2.1** (see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) for component version and change history). This is separate from the [NVEX Log Collectors version](../VERSION).
+Component version: **1.3.0** (see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) for component version and change history). This is separate from the [NVEX Log Collectors version](../VERSION).
 
-This project uses [Semantic Versioning](https://semver.org/). Each release is tagged as `v<MAJOR>.<MINOR>.<PATCH>` (e.g. `v1.0.0`).
+This project uses [Semantic Versioning](https://semver.org/). Each release is tagged as `runai/v<MAJOR>.<MINOR>.<PATCH>` (e.g. `runai/v1.3.0`). Releases up to 1.2.1 were published from [runai-professional-services/log-collector](https://github.com/runai-professional-services/log-collector).
 
 ## Table of Contents
 

@@ -16,6 +16,6 @@ This changelog tracks collection-level changes. Component-specific changes remai
 
 ### Components
 
-- Run:AI Log Collector: component version `1.2.1`, plus the unreleased changes documented in [runai/CHANGELOG.md](runai/CHANGELOG.md).
+- Run:AI Log Collector: component version `1.3.0`, documented in [runai/CHANGELOG.md](runai/CHANGELOG.md).
 
 The collection VERSION identifies the release being prepared; it does not indicate that release approvals or publication are complete. Add a dated release entry when the collection is actually released.
