@@ -2,13 +2,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Pre-commit hook: ensures Run:AI scripts have the version from runai/VERSION.
+# Pre-commit hook: ensures Run:AI scripts have the version from VERSION.
 # Runs automatically before every commit once enabled in a clone with:
 #   git config core.hooksPath .githooks
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 COLLECTOR_ROOT="$REPO_ROOT/runai"
-VERSION_FILE="$COLLECTOR_ROOT/VERSION"
+VERSION_FILE="$REPO_ROOT/VERSION"
 
 if [[ ! -f "$VERSION_FILE" ]]; then
   exit 0
