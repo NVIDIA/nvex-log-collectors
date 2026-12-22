@@ -1,21 +1,21 @@
-# Security Policy: Run:AI Log Collector
+# Security Policy: NVEX Log Collectors
 
-The [repository-wide security policy](../SECURITY.md) applies to this component. This document provides Run:AI-specific security context and operational guidance.
+This policy applies to all diagnostic collectors in this repository.
 
 ## Reporting a Vulnerability
 
-If you discover a potential security vulnerability in Run:AI Log Collector, please **do not open a public issue, merge request, or discussion thread.** Public reports can expose affected users before NVIDIA has validated and remediated the issue.
+If you discover a potential security vulnerability, please **do not open a public issue, pull request, merge request, or discussion thread**, and do not include credentials or customer diagnostic data in any public channel. Public reports can expose affected users before NVIDIA has validated and remediated the issue.
 
 Report potential vulnerabilities through one of these private channels:
 
-- **NVIDIA Vulnerability Disclosure Program** (preferred): https://www.nvidia.com/en-us/security/
+- **NVIDIA Vulnerability Disclosure Program** (preferred): https://www.nvidia.com/en-us/security/report-vulnerability/
 - **Email**: [psirt@nvidia.com](mailto:psirt@nvidia.com)
-  - We encourage encrypted email using the [NVIDIA public PGP key](https://www.nvidia.com/en-us/security/pgp-key)
+  - We encourage encrypted email using the [NVIDIA public PGP key](https://www.nvidia.com/en-us/security/pgp-key/)
 - **GitHub/GitLab Private Vulnerability Reporting**: use this repository's **Security** tab and select **Report a vulnerability** when available
 
-Please include the following information:
+Please include the following information, using sanitized examples rather than live credentials or customer data:
 
-- Product/project name: Run:AI Log Collector
+- Project name: NVEX Log Collectors
 - Version, branch, or commit affected
 - Affected script or component, such as `cluster.sh`, `workload.sh`, `gpu.sh`, or `scheduler_snapshot.sh`
 - Type of vulnerability, such as credential disclosure, command injection, unsafe archive generation, over-collection of sensitive data, or privilege misuse
@@ -26,9 +26,20 @@ Please include the following information:
 
 Detailed reports help NVIDIA evaluate and address issues faster. NVIDIA PSIRT will acknowledge receipt, validate severity, coordinate remediation with maintainers, and publish security bulletins or other advisories as appropriate.
 
-## Security Architecture & Context
+## Handling Diagnostic Data
 
-Run:AI Log Collector is a set of Bash-based diagnostic utilities for Run:AI and Kubernetes environments. The repository contains four primary scripts:
+Collectors run using the operator's existing environment and permissions. Diagnostic output may contain confidential or personal information even when credential redaction is enabled.
+
+- Collect only the data needed for the support case.
+- Use an appropriately restricted environment and access credentials.
+- Review archives before sharing them through approved support channels.
+- Keep credentials and generated diagnostic archives out of source control.
+
+## Run:AI Log Collector
+
+### Security Architecture & Context
+
+Run:AI Log Collector is a set of Bash-based diagnostic utilities for Run:AI and Kubernetes environments, located under `runai/`. It contains four primary scripts:
 
 - `cluster.sh` collects cluster-wide diagnostics from Run:AI namespaces, Knative namespaces, scheduler resources, Helm values, Kubernetes metadata, events, logs, and selected Run:AI control-plane API data.
 - `workload.sh` collects diagnostics for a specific Run:AI workload by resolving the project namespace, detecting the workload CRD architecture, walking child resources, collecting pod logs, and archiving workload and namespace context.
@@ -54,9 +65,9 @@ Key security boundaries and interfaces:
 - **Scheduler debug boundary:** `scheduler_snapshot.sh` uses `kubectl port-forward` to access scheduler debug snapshots over a local port forwarded to the scheduler's port 8081; the snapshot contains scheduler parameters and raw cluster objects used by scheduling decisions.
 - **Input boundary:** `workload.sh` validates `--project` and `--workload` before using them in local paths and Kubernetes lookups. `cluster.sh`, `gpu.sh`, and `scheduler_snapshot.sh` primarily derive names from Kubernetes resources and local command output.
 
-### Threat Model
+#### Threat Model
 
-The following scenarios represent the primary security concerns for this repository:
+The following scenarios represent the primary security concerns for this collector:
 
 1. **Sensitive Kubernetes Data Disclosure Through Diagnostic Archives:** `cluster.sh`, `workload.sh`, and `gpu.sh` collect pod logs, pod descriptions, ConfigMaps, events, Helm values and rendered Helm manifests, workload manifests, Jobs and CronJobs, PVCs and the PersistentVolumes they bind, ingress/route data, scheduler resources, and Secret metadata. If generated archives are shared broadly or stored without controls, they can disclose cluster topology, image names, namespaces, workload names, tenant information, operational errors, configuration values, storage backends and their server addresses, and references to Secrets. `cluster.sh --include-sensitive-data` further includes full Kubernetes Secret manifests, unredacted Helm values, and the rendered manifest with Secret data intact.
 
@@ -74,7 +85,7 @@ The following scenarios represent the primary security concerns for this reposit
 
 8. **Unprotected Local Scheduler Snapshot Access During Port-Forward:** `scheduler_snapshot.sh` forwards each scheduler deployment to a local port on `127.0.0.1` and calls `/get-snapshot`. While intended to be local and short-lived, the forwarded endpoint temporarily exposes scheduler debug data to processes that can reach the local port on the operator workstation.
 
-### Critical Security Assumptions
+#### Critical Security Assumptions
 
 - **Trusted operator environment:** The scripts assume the operator workstation, shell history configuration, terminal, process table visibility, and current working directory are trusted while collection is running.
 - **Kubernetes RBAC enforces authorization:** The scripts assume Kubernetes, OpenShift, and Helm permissions correctly restrict what the current kubeconfig can read. The scripts do not add a separate authorization layer.
@@ -85,10 +96,10 @@ The following scenarios represent the primary security concerns for this reposit
 - **Cluster resource names are mostly constrained by Kubernetes:** The scripts rely on Kubernetes object naming rules for many cluster-derived filenames and command arguments. Future additions that consume less constrained annotations, labels, or arbitrary file paths must validate or quote those values carefully.
 - **External command behavior is trusted:** The scripts assume installed `kubectl`, `oc`, `helm`, `curl`, `jq`, `tar`, `awk`, `sed`, `grep`, `base64`, and shell builtins are authentic and not replaced by malicious binaries in `PATH`.
 - **Localhost port-forward access is local and temporary:** `scheduler_snapshot.sh` assumes the forwarded scheduler endpoint on its local port is reachable only by trusted local processes during the short collection window.
-- **No network service is exposed by this repository:** The repository contains CLI scripts, not a long-running service. Network access occurs through Kubernetes APIs, Helm, Run:AI control-plane API calls, and temporary local port-forwarding.
+- **No network service is exposed by this collector:** The collector contains CLI scripts, not a long-running service. Network access occurs through Kubernetes APIs, Helm, Run:AI control-plane API calls, and temporary local port-forwarding.
 - **Callers select the correct scope:** The scripts assume operators intentionally choose the cluster, project, workload, namespace, and collection mode appropriate for the support case, and avoid collecting unrelated tenant or workload data where possible.
 
-## Dependency Security
+### Dependency Security
 
 Run:AI Log Collector does not use a package manager manifest or vendored third-party libraries. Its runtime dependencies are external command-line tools and platform APIs:
 
@@ -102,7 +113,7 @@ Run:AI Log Collector does not use a package manager manifest or vendored third-p
 
 Operators should install these dependencies from approved sources and keep them patched. The scripts inherit the behavior, authentication context, and security posture of those tools.
 
-## Deployment and Operational Guidance
+### Deployment and Operational Guidance
 
 - Run the scripts from a trusted local directory with restrictive filesystem permissions.
 - Use the least-privileged kubeconfig that can collect the data required for the support case.

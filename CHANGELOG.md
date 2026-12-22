@@ -1,11 +1,19 @@
 # Changelog
 
-All notable changes to the Run:AI Log Collector will be documented in this file.
+All notable changes to NVEX Log Collectors will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+
+- Renamed the collection to NVEX Log Collectors. The Run:AI collectors and
+  their documentation live under `runai/`.
+- Consolidated `VERSION`, `CHANGELOG.md`, and `SECURITY.md` at the repository
+  root. The repository carries a single version, previously the Run:AI
+  component version.
 
 ## [1.3.0] - 2026-12-22
 
