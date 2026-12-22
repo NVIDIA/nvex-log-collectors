@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Cluster Log Collection Script
-VERSION="1.2.1"
+VERSION="1.3.0"
 
 # Global variable to store the kubectl command (kubectl or oc)
 KUBECTL_CMD=""
