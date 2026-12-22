@@ -253,12 +253,18 @@ node selectors and tolerations that explain how it got there.
 | `node-list.txt` | `kubectl get nodes -o wide` |
 | `node-list-detailed.txt` | `kubectl get nodes` with CPU/RAM/GPU/OS/kubelet/runtime columns |
 | `runaiconfigs_runai.yaml` | `kubectl -n runai get runaiconfig -o yaml` |
-| `configs.engine.run.ai_runai.yaml` | `kubectl -n runai get configs.engine.run.ai -o yaml` |
-| `scheduler/projects.run.ai-list.txt` + `scheduler/project_*.yaml` | Projects list and individual manifests |
+| `configs.kai.scheduler.yaml` (3.0+) or `configs.engine.run.ai_runai.yaml` (2.x) | `kubectl get configs.kai.scheduler -o yaml`, or `kubectl -n runai get configs.engine.run.ai -o yaml` |
+| `scheduler/<resource>-list.txt` + `scheduler/project_*.yaml` | Projects: `projects.kai.resources` (3.0+) or `projects.run.ai` (2.x) |
 | `scheduler/queues.scheduling.run.ai-list.txt` + `scheduler/queue_*.yaml` | Queues list and individual manifests |
-| `scheduler/nodepools.run.ai-list.txt` + `scheduler/nodepool_*.yaml` | Nodepools list and individual manifests |
-| `scheduler/departments.scheduling.run.ai-list.txt` + `scheduler/department_*.yaml` | Departments list and individual manifests |
+| `scheduler/<resource>-list.txt` + `scheduler/nodepool_*.yaml` | Node pools: `nodepools.kai.resources` (3.0+) or `nodepools.run.ai` (2.x) |
+| `scheduler/<resource>-list.txt` + `scheduler/department_*.yaml` | Departments: `departments.kai.resources` (3.0+) or `departments.scheduling.run.ai` (2.x) |
 | `scheduler/accessrules.run.ai-list.txt` + `scheduler/accessrule_*.yaml` | Access rules list and individual manifests |
+| `scheduler/<resource>-list.txt` + `scheduler/schedulingshard_*.yaml` | Scheduling shards: `schedulingshards.kai.scheduler` (3.0+) or `schedulingshards.engine.run.ai` (2.x) |
+| `scheduler/topologies.kai.scheduler-list.txt` + `scheduler/topology_*.yaml` | Topologies, when the cluster serves them |
+
+Where Run:AI 3.0 moved a resource to a `kai.*` API group, the 3.0 resource is
+collected when the cluster serves it and the 2.x one otherwise. `<resource>`
+in the file name is whichever was collected.
 
 The `runai-public` ConfigMap is in `configmaps_runai.yaml` along with the rest of
 the namespace, not in a file of its own.
@@ -357,7 +363,7 @@ chmod +x ./workload.sh
 
 ### Detection
 
-The script resolves the project's namespace from `projects.run.ai` (falling back to the `runai/queue` label), then probes for the workload in this order:
+The script resolves the project's namespace from `projects.kai.resources` (3.0+) or `projects.run.ai` (2.x), falling back to the `runai/queue` label, then probes for the workload in this order:
 
 1. **`workloadrunners.run.ai`** — the 2.26+ architecture. Probed first because the native CRDs remain registered on 2.26 and still receive workloads whose type is not enabled for any-workload submission, so a single cluster can hold both shapes at once. The logical type is read from the embedded template's `workloadKind` label; the `WorkloadRunner`'s own labels only describe the wrapped GVK.
 2. **The native workload CRDs** — `interactiveworkloads`, `trainingworkloads`, `distributedworkloads`, `inferenceworkloads`, `distributedinferenceworkloads`. Probed one at a time, because kubectl aborts an entire multi-kind `get` when a single type is unknown to the server.

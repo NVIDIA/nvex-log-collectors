@@ -946,6 +946,36 @@ record_event_horizon() {
   fi
 }
 
+# Fully-qualified names (plural.group) of every resource the server serves,
+# loaded on first use.
+API_RESOURCE_NAMES=""
+
+# True when the cluster serves the given fully-qualified resource name.
+resource_served() {
+  local fqn=$1
+  if [ -z "$API_RESOURCE_NAMES" ]; then
+    API_RESOURCE_NAMES=$(k8s_cmd api-resources -o name 2>/dev/null)
+  fi
+  if [ -z "$API_RESOURCE_NAMES" ]; then
+    # Discovery failed outright: probe the server directly.
+    k8s_cmd get "$fqn" -o name >/dev/null 2>&1
+    return $?
+  fi
+  grep -qxF "$fqn" <<< "$API_RESOURCE_NAMES"
+}
+
+# Print the first of the given resources the cluster serves.
+first_served_resource() {
+  local fqn
+  for fqn in "$@"; do
+    if resource_served "$fqn"; then
+      echo "$fqn"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Function to dump scheduler resources
 dump_scheduler_resource() {
   local resource_type=$1
@@ -966,6 +996,19 @@ dump_scheduler_resource() {
   done
 }
 
+# Dump the first served resource among the candidates, given in order of
+# preference. Usage: dump_scheduler_kind <singular> <output_dir> <fqn>...
+dump_scheduler_kind() {
+  local resource_singular=$1 output_dir=$2
+  shift 2
+  local resource_type
+  if ! resource_type=$(first_served_resource "$@"); then
+    skip "No ${resource_singular} resource served by this cluster (looked for: $*)"
+    return
+  fi
+  dump_scheduler_resource "$resource_type" "$resource_singular" "$output_dir"
+}
+
 # Function to collect scheduler information
 collect_scheduler_info() {
   local LOG_DIR=$1
@@ -973,11 +1016,16 @@ collect_scheduler_info() {
   mkdir -p "$SCHEDULER_DIR"
   
   group "Collecting Scheduler Resources"
-  dump_scheduler_resource "projects.run.ai" "project" "$SCHEDULER_DIR"
-  dump_scheduler_resource "queues.scheduling.run.ai" "queue" "$SCHEDULER_DIR"
-  dump_scheduler_resource "nodepools.run.ai" "nodepool" "$SCHEDULER_DIR"
-  dump_scheduler_resource "departments.scheduling.run.ai" "department" "$SCHEDULER_DIR"
-  dump_scheduler_resource "accessrules.run.ai" "accessrule" "$SCHEDULER_DIR"
+  # Run:AI 3.0 moved projects, departments and node pools to kai.resources, so
+  # the 3.0 name is tried first. It has to win whenever it is served: 3.0 still
+  # installs the nodepools.run.ai CRD, but leaves it empty.
+  dump_scheduler_kind "project" "$SCHEDULER_DIR" projects.kai.resources projects.run.ai
+  dump_scheduler_kind "queue" "$SCHEDULER_DIR" queues.scheduling.run.ai
+  dump_scheduler_kind "nodepool" "$SCHEDULER_DIR" nodepools.kai.resources nodepools.run.ai
+  dump_scheduler_kind "department" "$SCHEDULER_DIR" departments.kai.resources departments.scheduling.run.ai
+  dump_scheduler_kind "accessrule" "$SCHEDULER_DIR" accessrules.run.ai
+  dump_scheduler_kind "schedulingshard" "$SCHEDULER_DIR" schedulingshards.kai.scheduler schedulingshards.engine.run.ai
+  dump_scheduler_kind "topology" "$SCHEDULER_DIR" topologies.kai.scheduler
   ok "Scheduler resources collection completed"
 }
 
@@ -1422,8 +1470,15 @@ for NAMESPACE in "${NAMESPACES[@]}"; do
     # qualified because the plural is generic enough to belong to anything.
     run_cmd "RunAI config" "$LOG_DIR/runaiconfigs_runai.yaml" \
       k8s_cmd -n runai get runaiconfig -o yaml
-    run_cmd "engine config" "$LOG_DIR/configs.engine.run.ai_runai.yaml" \
-      k8s_cmd -n runai get configs.engine.run.ai -o yaml
+    # Run:AI 3.0 replaced configs.engine.run.ai with the cluster-scoped
+    # configs.kai.scheduler.
+    if resource_served configs.kai.scheduler; then
+      run_cmd "KAI scheduler config" "$LOG_DIR/configs.kai.scheduler.yaml" \
+        k8s_cmd get configs.kai.scheduler -o yaml
+    else
+      run_cmd "engine config" "$LOG_DIR/configs.engine.run.ai_runai.yaml" \
+        k8s_cmd -n runai get configs.engine.run.ai -o yaml
+    fi
 
     # Collect scheduler info for runai namespace
     collect_scheduler_info "$LOG_DIR"
