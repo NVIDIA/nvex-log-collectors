@@ -207,10 +207,14 @@ lowercase() {
 # Namespace resolution
 # ============================================================================
 
-# The project CR carries its namespace in status; the runai/queue label is the
-# fallback. Neither era guarantees the namespace is named "runai-<project>".
+# The project CR carries its namespace in status (projects.kai.resources from
+# 3.0, projects.run.ai before); the runai/queue label is the fallback. Neither
+# era guarantees the namespace is named "runai-<project>".
 resolve_namespace() {
-  NAMESPACE=$(k8s_cmd get projects.run.ai "$PROJECT" -o jsonpath='{.status.namespace}' 2>/dev/null)
+  NAMESPACE=$(k8s_cmd get projects.kai.resources "$PROJECT" -o jsonpath='{.status.namespace}' 2>/dev/null)
+  if [[ -z "$NAMESPACE" ]]; then
+    NAMESPACE=$(k8s_cmd get projects.run.ai "$PROJECT" -o jsonpath='{.status.namespace}' 2>/dev/null)
+  fi
   if [[ -z "$NAMESPACE" ]]; then
     NAMESPACE=$(k8s_cmd get ns -l runai/queue="$PROJECT" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
   fi

@@ -141,6 +141,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **cluster.sh** – Scheduler resources and the scheduler config were missing
+  from archives taken on Run:AI 3.0, which moved projects, departments and node
+  pools to `kai.resources` and replaced `configs.engine.run.ai` with
+  `configs.kai.scheduler`. Projects, departments and the engine config failed
+  with `the server doesn't have a resource type`, and node pools failed
+  silently: 3.0 still installs the `nodepools.run.ai` CRD but leaves it empty,
+  so the step reported success with no node pools collected. The 3.0 resources
+  are now collected when served, the 2.x ones otherwise. Scheduling shards
+  (`schedulingshards.kai.scheduler`, or `schedulingshards.engine.run.ai` on 2.x)
+  and topologies are collected too. Verified on 2.26.77 and 3.0.21.
+- **workload.sh** – The project namespace is resolved from
+  `projects.kai.resources` on Run:AI 3.0. It previously resolved only through
+  the `runai/queue` namespace label fallback there.
 - **cluster.sh** – Control-plane API collection was skipped on current Run:AI
   self-hosted backends, so `idp-settings.json`, `clusters.json`, `tenants.json`,
   and `k8s-settings.json` were never written. The admin password was read from
