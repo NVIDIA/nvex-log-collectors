@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Pre-commit hook: ensures Run:AI scripts have the version from runai/VERSION.
-# Runs automatically before every commit.
+# Runs automatically before every commit once enabled in a clone with:
+#   git config core.hooksPath .githooks
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 COLLECTOR_ROOT="$REPO_ROOT/runai"
@@ -21,7 +22,7 @@ for script in "${SCRIPTS[@]}"; do
   filepath="$COLLECTOR_ROOT/$script"
   [[ -f "$filepath" ]] || continue
 
-  SCRIPT_VERSION="$(grep -oP '^VERSION="\K[^"]+' "$filepath" 2>/dev/null || true)"
+  SCRIPT_VERSION="$(sed -n 's/^VERSION="\([^"]*\)".*/\1/p' "$filepath" | head -n 1)"
   if [[ "$SCRIPT_VERSION" != "$CURRENT_VERSION" ]]; then
     sed -i.bak "s/^VERSION=\".*\"/VERSION=\"$CURRENT_VERSION\"/" "$filepath"
     rm -f "${filepath}.bak"
